@@ -3,6 +3,7 @@
 import os
 import random
 from contextlib import asynccontextmanager, contextmanager
+from hmac import digest
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -72,11 +73,16 @@ def postgres_admin_connection(request: Request):
             yield conn
 
 
+def postgres_console_token(request: Request) -> str:
+    key = session_hash(request)
+    return digest(key, b"naanala-postgres-console", "sha256").hex() if key else ""
+
+
 # A local clone can run Naanala before initializing its dashboard submodule.
 if (WEB.parent / "postgres_ui" / "__init__.py").is_file():
     from postgres_ui import create_router
 
-    app.include_router(create_router(postgres_admin_connection))
+    app.include_router(create_router(postgres_admin_connection, postgres_console_token))
 
 
 @app.exception_handler(RequestValidationError)
