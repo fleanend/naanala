@@ -97,9 +97,11 @@ Set POSTGRES_ADMIN_ACCOUNT_ID to that exact value in the Render Environment
 settings or in the shell that starts Naanala. Access requires the existing
 session, username, and account ID. Open /admin/postgres after signing in.
 
-The dashboard shows up to 50 rows each from the Naanala accounts, settings,
-and sessions tables in a read-only transaction. Account and session previews
-omit password and token hashes.
+The dashboard runs one read-only SQL query at a time and displays up to 100
+rows. Use SELECT, SHOW DATABASES, or SHOW TABLES. The sidebar lists visible
+schemas and tables in the database configured by DATABASE_URL. Query results
+can include sensitive fields, so keep dashboard access limited to the
+verified administrator.
 
 ## Settings audit
 

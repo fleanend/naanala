@@ -10,6 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg import connect
+from psycopg.rows import dict_row
 
 from .auth import check_database, database, open_database, require_account, session_hash
 from .auth import router as auth_router
@@ -59,13 +61,15 @@ def postgres_admin_connection(request: Request):
     if not session_hash(request) or request.app.state.auth_db is None:
         raise HTTPException(401, "Sign in on Naanala, then reopen the dashboard.")
     with database(request).connection(timeout=3) as conn:
-        conn.execute("SET TRANSACTION READ ONLY")
-        conn.execute("SET LOCAL statement_timeout = '3s'")
         account = require_account(conn, request)
         admin_id = os.environ.get("POSTGRES_ADMIN_ACCOUNT_ID")
         if account["username"].lower() != "fleanend" or str(account["id"]) != admin_id:
             raise HTTPException(403, "The Postgres dashboard is restricted to the configured administrator.")
-        yield conn
+    with connect(os.environ["DATABASE_URL"], connect_timeout=3, row_factory=dict_row) as conn:
+        conn.read_only = True
+        with conn.transaction(force_rollback=True):
+            conn.execute("SET LOCAL statement_timeout = '3s'")
+            yield conn
 
 
 # A local clone can run Naanala before initializing its dashboard submodule.
@@ -92,7 +96,7 @@ async def refresh_frontend_assets(request, call_next):
     if request.url.path == "/admin/postgres":
         response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"
     # Local development assets must not keep an old API contract in the browser.
