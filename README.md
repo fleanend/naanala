@@ -50,87 +50,39 @@ Choose **Sign in** to log in or create an account. FastAPI stores Argon2id passw
 
 ## PostgreSQL for local development
 
-Docker Compose runs PostgreSQL 17 on the same host as FastAPI. The database
-listens on host loopback, and a named volume preserves the data across container
-restarts and replacements. Without `DATABASE_URL`, local FastAPI runs in
-guest-only mode.
-
-1. Copy `.env.example` to `.env` and set two distinct, randomly generated
-   passwords. Use URL-safe characters for the app password, or URL-encode it
-   in the connection string. Change `NAANALA_DB_PORT` if port 5432 is in use.
-2. Run `docker compose up -d --wait db`.
-3. Verify that the app role can read the tables over TCP. The command prompts
-   for `NAANALA_DB_PASSWORD`.
-
-   ```sh
-   docker compose exec db psql -h 127.0.0.1 -U naanala_app -d naanala -W -c "SELECT count(*) FROM auth.accounts; SELECT count(*) FROM auth.sessions;"
-   ```
-
-4. Set `DATABASE_URL` in the shell that starts FastAPI. Replace
-   `APP_PASSWORD` and adjust the port if you changed it.
-
-   ```powershell
-   $env:DATABASE_URL = 'postgresql://naanala_app:APP_PASSWORD@127.0.0.1:5432/naanala'
-   npm.cmd start
-   ```
-
-   On macOS/Linux, run
-   `DATABASE_URL='postgresql://naanala_app:APP_PASSWORD@127.0.0.1:5432/naanala' npm start`.
-
-The SQL file initializes a fresh volume only. Changing `.env` after
-initialization requires rotating the corresponding database role passwords
-separately. To upgrade an existing Compose database for account settings,
-run these commands before restarting FastAPI:
+The sibling [shared PostgreSQL repository](../db/) runs PostgreSQL and
+provisions Naanala's database and app login. Follow its local setup, then set
+DATABASE_URL in the shell that starts FastAPI. Replace APP_PASSWORD with the
+URL-encoded app password and use your configured Postgres port.
 
 ```powershell
-docker compose up -d --wait db
-docker compose exec -T db psql -U postgres -d naanala -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/003-settings.sql
+$env:DATABASE_URL = 'postgresql://naanala_app:APP_PASSWORD@127.0.0.1:5432/naanala'
+npm.cmd start
 ```
 
-For a live deployment,
-schedule off-host backups and test restores. To create a full database dump
-inside the container and copy it to the host, run:
+On macOS/Linux, run
+`DATABASE_URL='postgresql://naanala_app:APP_PASSWORD@127.0.0.1:5432/naanala' npm start`.
 
-```sh
-docker compose exec -T db pg_dump -U postgres -Fc -f /tmp/naanala.dump naanala
-docker compose cp db:/tmp/naanala.dump ./naanala.dump
-```
-
-Keep dumps outside the repository in protected backup storage. A restore into
-a new cluster also needs the `naanala_app` role for the saved grants.
+With DATABASE_URL set, FastAPI waits for a connection and checks that the
+account, session, and settings tables are readable at startup. For guest-only
+local practice, leave DATABASE_URL unset.
 
 ## Deploy on Render
 
-`render.yaml` defines a Free Python web service and a private Free
-PostgreSQL database. Render supplies the database's internal
-`DATABASE_URL` to FastAPI. At startup, FastAPI creates the auth schema and
-its tables if they are missing. It waits up to 20 seconds for an initial
-connection and logs when the authentication database is ready. Render probes
-`/healthz` to check PostgreSQL connectivity before routing traffic to the new
-deploy and while it runs. Cookies on Render require HTTPS.
+The Blueprint defines the Python web service. Provision the database using the
+shared PostgreSQL repository before deploying. For an existing deployment,
+follow that repository's migration instructions to preserve accounts, sessions,
+and settings before switching the connection URL.
 
-1. If your existing Render service has a different name or region, update
-   the service name and set both regions in `render.yaml` to match before
-   pushing. The checked-in values are `naanala` and Oregon.
-2. Push to the branch connected to Render. In the Render Dashboard, select
-   **New → Blueprint** and connect the repository and branch. If the repo
-   already has a Blueprint, use that Blueprint to sync the update.
-3. Confirm that both resources show the Free plan in the preview, then apply
-   it. Later commits to the linked branch deploy automatically. Once the
-   deploy is live, register an account, reload, and verify that you stay
-   signed in.
+Set DATABASE_URL to the Naanala app login URL in the service's Environment
+settings. For a new Blueprint, Render prompts for it on creation. For an
+existing service, set it in the dashboard. See the
+[Render Blueprint reference](https://render.com/docs/blueprint-spec#setting-environment-variables).
 
-The web service can spin down while idle. The database persists separately
-and expires after 30 days. Render allows one active Free PostgreSQL database
-per workspace. If you already have one, connect the web service to it using
-the manual setup below. See [Render's Free tier limits](https://render.com/docs/free).
-
-If you manage the existing web service manually, select the Free plan for
-the web service and use a Free Render Postgres database in the same region.
-Set `DATABASE_URL` to its **Internal Database URL** in the web
-service's **Environment** tab, and use the build and start commands from
-`render.yaml`. Set **Health Check Path** to `/healthz` and enable Auto-Deploy
-under the web service's settings.
+The checked-in service is named naanala and runs in Oregon. Match the name
+and region to your existing service before syncing the Blueprint. Render
+probes /healthz, which checks database connectivity when configured. Cookies
+on Render require HTTPS.
 
 ## Settings audit
 

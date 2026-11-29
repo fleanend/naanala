@@ -3,7 +3,6 @@
 import logging
 from datetime import timedelta
 from hashlib import sha256
-from pathlib import Path
 from secrets import token_urlsafe
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
@@ -23,8 +22,6 @@ SESSION_AGE = timedelta(days=14)
 PASSWORDS = PasswordHasher()
 PASSWORD_WORKERS = BoundedSemaphore(2)
 UNKNOWN_PASSWORD_HASH = PASSWORDS.hash(token_urlsafe(32))
-SCHEMA = Path(__file__).resolve().parents[1] / "database" / "001-auth.sql"
-SETTINGS_SCHEMA = SCHEMA.with_name("002-settings.sql")
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -48,19 +45,6 @@ def open_database(url: str) -> ConnectionPool:
         logger.info("Waiting for the authentication database.")
         pool.open(wait=True, timeout=20)
         with pool.connection() as conn:
-            conn.execute("SET LOCAL lock_timeout = '10s'")
-            conn.execute("SELECT pg_advisory_xact_lock(712758251)")
-            tables = conn.execute("""
-                SELECT to_regclass('auth.accounts') IS NOT NULL
-                   AND to_regclass('auth.sessions') IS NOT NULL AS ready
-            """).fetchone()
-            if not tables["ready"]:
-                logger.info("Creating missing authentication tables.")
-                conn.execute(SCHEMA.read_text(encoding="utf-8"))
-            settings = conn.execute("SELECT to_regclass('auth.account_settings') AS table_name").fetchone()
-            if settings["table_name"] is None:
-                logger.info("Creating account settings table.")
-                conn.execute(SETTINGS_SCHEMA.read_text(encoding="utf-8"))
             conn.execute("SELECT 1 FROM auth.accounts, auth.sessions, auth.account_settings LIMIT 0")
         logger.info("Authentication database is ready.")
     except BaseException:
