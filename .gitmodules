@@ -1,0 +1,3 @@
+[submodule "postgres_ui"]
+	path = postgres_ui
+	url = https://github.com/fleanend/postgres-ui.git

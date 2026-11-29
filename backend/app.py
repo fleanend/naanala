@@ -2,7 +2,7 @@
 
 import os
 import random
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -11,7 +11,8 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .auth import check_database, open_database, router as auth_router
+from .auth import check_database, database, open_database, require_account, session_hash
+from .auth import router as auth_router
 from .dataset import load_dataset
 from .exercises.aspiration import eligible_aspiration_examples, make_aspiration_exercise
 from .exercises.nasality import eligible_nasality_examples, make_nasality_exercise
@@ -53,6 +54,27 @@ app = FastAPI(title="Naanala API", lifespan=lifespan)
 app.include_router(auth_router)
 
 
+@contextmanager
+def postgres_admin_connection(request: Request):
+    if not session_hash(request) or request.app.state.auth_db is None:
+        raise HTTPException(401, "Sign in on Naanala, then reopen the dashboard.")
+    with database(request).connection(timeout=3) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        conn.execute("SET LOCAL statement_timeout = '3s'")
+        account = require_account(conn, request)
+        admin_id = os.environ.get("POSTGRES_ADMIN_ACCOUNT_ID")
+        if account["username"].lower() != "fleanend" or str(account["id"]) != admin_id:
+            raise HTTPException(403, "The Postgres dashboard is restricted to the configured administrator.")
+        yield conn
+
+
+# A local clone can run Naanala before initializing its dashboard submodule.
+if (WEB.parent / "postgres_ui" / "__init__.py").is_file():
+    from postgres_ui import create_router
+
+    app.include_router(create_router(postgres_admin_connection))
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
     if request.url.path.startswith("/api/auth/"):
@@ -67,6 +89,12 @@ async def refresh_frontend_assets(request, call_next):
     response = await call_next(request)
     if request.url.path in {"/api/me", "/api/me/settings", "/healthz"} or request.url.path.startswith("/api/auth/"):
         response.headers["Cache-Control"] = "no-store"
+    if request.url.path == "/admin/postgres":
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+        )
+        response.headers["Referrer-Policy"] = "no-referrer"
     # Local development assets must not keep an old API contract in the browser.
     if request.url.path == "/" or request.url.path.endswith((".html", ".js", ".css")):
         response.headers["Cache-Control"] = "no-store"

@@ -84,6 +84,23 @@ and region to your existing service before syncing the Blueprint. Render
 probes /healthz, which checks database connectivity when configured. Cookies
 on Render require HTTPS.
 
+## Postgres dashboard
+
+Naanala pins the separate postgres-ui repo as its postgres_ui submodule.
+The same FastAPI process serves the dashboard at /admin/postgres. Render
+fetches the pinned revision during its build. Publish the dashboard commit
+to fleanend/postgres-ui and give Render access before deploying Naanala.
+For a local clone, run git submodule update --init.
+
+Sign in to the existing fleanend account and open /api/me to find its id.
+Set POSTGRES_ADMIN_ACCOUNT_ID to that exact value in the Render Environment
+settings or in the shell that starts Naanala. Access requires the existing
+session, username, and account ID. Open /admin/postgres after signing in.
+
+The dashboard shows up to 50 rows each from the Naanala accounts, settings,
+and sessions tables in a read-only transaction. Account and session previews
+omit password and token hashes.
+
 ## Settings audit
 
 The legacy settings were compared with the active runtime. Appearance remains available as Light, Dark, or Use device setting. **Prefer Color Contrast** is restored and applies stronger text, borders, and focus indicators across all current pages, including dialogs. Preferences are saved per local profile; existing profiles default to normal contrast.
