@@ -28,7 +28,7 @@ class Dictation extends Exercise {
     return `<div class="answer-review dictation-review"><strong>${item.correct ? 'Correct' : 'Incorrect'}</strong>
       <p>Your answer: <span lang="nv">${text(item.selected?.label)}</span></p>
       <p>Correct answer: <span lang="nv">${text(item.word)}</span></p>
-      <audio controls preload="metadata" src="${this.audioUrl(item.audio_id)}" aria-label="Replay recording"></audio>
+      <audio controls preload="metadata" aria-label="Replay recording">${this.audioSources(item.audio_id)}</audio>
       ${Number.isFinite(item.responseTimeMs) ? `<small>${(item.responseTimeMs / 1000).toFixed(1)} seconds</small>` : ''}</div>`;
   }
 

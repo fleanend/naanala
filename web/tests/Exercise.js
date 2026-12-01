@@ -34,7 +34,14 @@ class Exercise {
     return { ...Object.fromEntries(Object.keys(fields).map(key => [key, value[key]])), ...(original ? { [Type.originalField]: original } : {}) };
   }
 
-  static audioUrl(id) { return `/api/audio/${encodeURIComponent(id)}`; }
+  static audioUrl(id, format = 'ogg') {
+    return `/api/audio/${encodeURIComponent(id)}${format === 'mp3' ? '?format=mp3' : ''}`;
+  }
+
+  static audioSources(id) {
+    return `<source src="${this.audioUrl(id)}" type="audio/ogg">
+      <source src="${this.audioUrl(id, 'mp3')}" type="audio/mpeg" data-audio-fallback>`;
+  }
 
   static bindReviewMedia(root) {
     const cleanups = [];
@@ -97,10 +104,11 @@ class Exercise {
     const text = Type.text;
     // Keep summary records from the earlier dummy exercise readable.
     const pair = item.pair || {};
-    const audio = item.audio_id ? Type.audioUrl(item.audio_id) : pair.audio;
+
     return `<div class="answer-review" data-frequency-review><strong>${item.correct ? 'Correct' : 'Incorrect'}</strong><p>${text(item.word || item.prompt || pair.label)}</p>
       ${item.syllables ? item.syllables.map(syllable => syllable.skipped ? `<div class="syllable-result"><strong>${text(syllable.label)}: Skipped</strong></div>` : `<div class="syllable-result ${syllable.correct ? 'result-correct' : 'result-incorrect'}"><strong>${text(syllable.label)}: ${syllable.correct ? 'Correct' : 'Incorrect'}</strong><p>Your ${Type.answerLabel}: ${text(Type.choiceLabel(syllable.selected))} · Correct ${Type.answerLabel}: ${text(Type.choiceLabel(syllable.expected))}</p>${preferences.showPitchGraph ? Type.answerGraph(syllable.expected) : ''}</div>`).join('') : `<p>Your answer: ${text(item.selected?.label)} · Correct answer: ${text(pair.label)}</p>`}
-      ${audio ? `<audio controls preload="metadata" src="${text(audio)}" aria-label="Replay recording"></audio>` : ''}
+      ${item.audio_id ? `<audio controls preload="metadata" aria-label="Replay recording">${Type.audioSources(item.audio_id)}</audio>`
+        : pair.audio ? `<audio controls preload="metadata" src="${text(pair.audio)}" aria-label="Replay recording"></audio>` : ''}
       ${Number.isFinite(item.responseTimeMs) ? `<small>${(item.responseTimeMs / 1000).toFixed(1)} seconds</small>` : ''}</div>`;
   }
 
@@ -233,7 +241,7 @@ class Exercise {
         ${loading ? '<p role="status">Loading exercise…</p>' : ''}
         ${error ? `<p role="alert">${text(error)}</p><button data-retry>Retry</button>` : ''}
         ${exercise ? `${this.renderPrompt(exercise)}<p>${text(this.constructor.instructions)}</p>
-          <audio data-question-audio controls preload="auto" src="${this.constructor.audioUrl(exercise.audio_id)}" aria-label="Question recording"></audio><p data-audio-error role="status"></p>
+          <audio data-question-audio controls preload="auto" aria-label="Question recording">${this.constructor.audioSources(exercise.audio_id)}</audio><p data-audio-error role="status"></p>
           <form data-answer-form>${this.renderAnswerFields(exercise, choices, submitted)}
           ${!submitted ? '<button data-submit type="submit" disabled>Check answer</button>' : ''}</form>
           ${submitted ? `<div role="status">${this.constructor.review(history[0], this.preferences)}</div><button data-continue>Continue</button>` : ''}` : ''}
@@ -247,7 +255,11 @@ class Exercise {
     on('[data-end]', 'click', () => this.finish('Ended'));
     on('[data-back]', 'click', () => this.options.onBack?.());
     on('[data-answer-form]', 'submit', event => { event.preventDefault(); this.submit(); });
-    on('[data-question-audio]', 'error', () => { this.root.querySelector('[data-audio-error]').textContent = 'Recording could not be played. Your browser may not support this OGG recording.'; });
+    const showAudioError = () => {
+      this.root.querySelector('[data-audio-error]').textContent = 'Recording could not be played. Check your connection and try again.';
+    };
+    on('[data-question-audio]', 'error', showAudioError);
+    on('[data-question-audio] [data-audio-fallback]', 'error', showAudioError);
     this.bindAnswerFields();
     this.root.querySelectorAll('[data-replay]').forEach(button => button.addEventListener('click', () => {
       const audio = this.root.querySelector('[data-review-player]');

@@ -6,6 +6,7 @@ import random
 from contextlib import asynccontextmanager, contextmanager, suppress
 from hmac import digest
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,7 +18,7 @@ from psycopg.rows import dict_row
 
 from .auth import check_database, database, open_database, require_account, session_hash
 from .auth import router as auth_router
-from .dataset import load_dataset
+from .dataset import BROWSER_AUDIO_ROOT, load_dataset
 from .exercises.aspiration import eligible_aspiration_examples, make_aspiration_exercise
 from .exercises.consonant_contrast import enabled_consonants, make_consonant_contrast
 from .exercises.nasality import eligible_nasality_examples, make_nasality_exercise
@@ -220,12 +221,18 @@ def dictation_session(
 
 
 @app.get("/api/audio/{audio_id}")
-def recording(audio_id: str, request: Request) -> FileResponse:
+def recording(audio_id: str, request: Request, format: Literal["ogg", "mp3"] = "ogg") -> FileResponse:
     # Look up an opaque ID, never turn user input into a filesystem path.
     path = request.app.state.dataset.audio_files.get(audio_id)
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="Recording not found")
-    return FileResponse(path, media_type="audio/ogg", headers={"Cache-Control": "public, max-age=3600"})
+    media_type = "audio/ogg"
+    if format == "mp3":
+        path = BROWSER_AUDIO_ROOT / (path.stem + ".mp3")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="MP3 recording not found")
+        media_type = "audio/mpeg"
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "public, max-age=3600"})
 
 
 # Mount only the public frontend, after API routes. Legacy code and project files stay private.

@@ -187,13 +187,18 @@ class SyllablePitch extends Exercise {
     if (!Audio) return null;
     let context;
     try {
-      const response = await fetch(SyllablePitch.audioUrl(id), { signal });
-      if (!response.ok) throw new Error('Recording unavailable');
-      context = new Audio();
-      const buffer = await context.decodeAudioData(await response.arrayBuffer());
-      return SyllablePitch.estimatePitch(buffer);
-    } catch {
-      // Native playback may still work if Web Audio decoding is unsupported.
+      for (const format of ['ogg', 'mp3']) {
+        if (signal.aborted) return null;
+        try {
+          const response = await fetch(SyllablePitch.audioUrl(id, format), { signal });
+          if (!response.ok) continue;
+          context ??= new Audio();
+          const buffer = await context.decodeAudioData(await response.arrayBuffer());
+          return SyllablePitch.estimatePitch(buffer);
+        } catch {
+          // Try the other encoding if fetching or decoding failed.
+        }
+      }
       return null;
     } finally { await context?.close(); }
   }

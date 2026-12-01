@@ -19,6 +19,15 @@ Interactive API docs are at http://localhost:3000/docs. Static hosting alone can
 
 Run `npm test` for frontend logic and a live Python API integration test (requires the installed Python dependencies).
 
+The Render build prepares MP3 copies for browsers that cannot play OGG.
+To enable the same fallback locally, run these commands with your project
+virtual environment active.
+
+```sh
+python -m pip install imageio-ffmpeg==0.8.2
+python -m backend.prepare_audio
+```
+
 ## Python tests and coverage
 
 Install the development dependencies and run Green from the repository root:

@@ -10,6 +10,7 @@ from .exercises.vowel_length import vowel_diphthongs
 
 BACKEND_ROOT = Path(__file__).resolve().parent
 AUDIO_ROOT = BACKEND_ROOT / "navajo_wiktionary" / "audio"
+BROWSER_AUDIO_ROOT = AUDIO_ROOT.with_name("browser_audio")
 
 
 @dataclass

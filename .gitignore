@@ -20,3 +20,4 @@ __pycache__/
 htmlcov/
 coverage.xml
 .env.example
+/backend/navajo_wiktionary/browser_audio/
