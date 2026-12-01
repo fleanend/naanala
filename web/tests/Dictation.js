@@ -1,7 +1,7 @@
 class Dictation extends Exercise {
   static title = 'Dictation';
   static endpoint = '/api/tests/dictation/session';
-  static instructions = 'Listen and type what you hear. Keep the vowel marks and spaces. A regular apostrophe is accepted.';
+  static instructions = 'Listen and type what you hear. Keep the vowel marks. Spaces are ignored, and a regular apostrophe is accepted.';
 
   static keys = [
     '\u00e1', '\u00e9', '\u00ed', '\u00f3',
@@ -11,7 +11,7 @@ class Dictation extends Exercise {
   ];
 
   static normalizeAnswer(value) {
-    return value.trim().normalize('NFC').toLowerCase().replace(/[\u02BB\u02BC\u2018\u2019]/g, "'");
+    return value.replace(/\s/g, '').normalize('NFC').toLowerCase().replace(/[\u02BB\u02BC\u2018\u2019]/g, "'");
   }
 
   static validateExercise(value) {

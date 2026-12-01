@@ -8,15 +8,15 @@ const source = await readFile(new URL('../web/tests/Exercise.js', import.meta.ur
 const example = { example_id: '1', audio_id: 'abc123', word: 'T\u02BC\u00e1\u00e1 \u0142a\u02BC' };
 const Type = runInNewContext(source + '\nDictation', {});
 
-test('dictation checks case, apostrophes, accents, and exact word spacing', () => {
+test('dictation ignores case, apostrophe variants, and whitespace while checking accents', () => {
   const score = answer => Type.prototype.scoreAnswer(example, [answer])?.correct;
   assert.equal(score("t'A\u0301A\u0301 \u0141A'"), true);
   assert.equal(score('t\u02BB\u00e1\u00e1 \u0142a\u2019'), true);
-  assert.equal(score("t'\u00e1\u00e1  \u0142a'"), false);
-  assert.equal(score("t'\u00e1\u00e1\u0142a'"), false);
+  assert.equal(score("t'\u00e1\u00e1  \u0142a'"), true);
+  assert.equal(score("t'\u00e1\u00e1\u0142a'"), true);
   assert.equal(score("t'aa \u0142a'"), false);
   assert.equal(score("t'\u00e1\u00e1 la'"), false);
-  assert.equal(score('   '), undefined);
+  assert.equal(score(' \t\n '), undefined);
 });
 
 test('dictation loads audio, hides the spelling, and reviews typed answers', async () => {

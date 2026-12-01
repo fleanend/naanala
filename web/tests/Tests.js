@@ -27,7 +27,7 @@ const exercises = [
     create: (root, options) => new ConsonantContrast(root, options) },
   { typedAnswer: true, id: 'dictation', category: 'Writing', name: 'Dictation',
     description: 'Listen to a Navajo recording and type what you hear.',
-    details: 'Capitalization and apostrophe style do not affect scoring. Keep the vowel marks and the spacing between words.',
+    details: 'Capitalization, spaces, and apostrophe style do not affect scoring. Keep the vowel marks.',
     review: (answer, preferences) => Dictation.review(answer, preferences),
     create: (root, options) => new Dictation(root, options) }
 ];
