@@ -1,8 +1,9 @@
 """FastAPI wiring, HTTP routes, and frontend hosting."""
 
+import asyncio
 import os
 import random
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from hmac import digest
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from .exercises.aspiration import eligible_aspiration_examples, make_aspiration_
 from .exercises.nasality import eligible_nasality_examples, make_nasality_exercise
 from .exercises.pitch import eligible_pitch_examples, make_pitch_exercise
 from .exercises.vowel_length import make_length_exercise
+from .public_health import poll_public_health
 from .schemas import (
     AspirationExercise,
     AspirationSyllableSettings,
@@ -41,15 +43,21 @@ async def lifespan(app: FastAPI):
     app.state.dataset = load_dataset()
     database_url = os.environ.get("DATABASE_URL")
     app.state.secure_auth_cookie = os.environ.get("AUTH_SECURE_COOKIE") == "1"
-    if os.environ.get("RENDER") == "true":
+    on_render = os.environ.get("RENDER") == "true"
+    if on_render:
         if not database_url:
             raise RuntimeError("DATABASE_URL must be configured on Render.")
         app.state.secure_auth_cookie = True
     pool = open_database(database_url) if database_url else None
     app.state.auth_db = pool
+    public_health_task = asyncio.create_task(poll_public_health()) if on_render else None
     try:
         yield
     finally:
+        if public_health_task is not None:
+            public_health_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await public_health_task
         if pool is not None:
             pool.close()
 
