@@ -5,11 +5,13 @@ from typing import Generic, TypeVar
 from pydantic import BaseModel, Field
 
 
-class SyllableExercise(BaseModel):
+class FreeExercise(BaseModel):
     example_id: str
-    options_profile: list[list[str]]
     word: str
     audio_id: str
+
+class SyllableExercise(FreeExercise):
+    options_profile: list[list[str]]
 
 class PitchSyllableExercise(SyllableExercise):
     syllables_no_pitch: list[str]
@@ -72,7 +74,7 @@ class AspirationSyllableSettings(SyllableSessionSettings):
     aspirated: bool = True
     ejective: bool = True
 
-ExerciseType = TypeVar("ExerciseType", bound=SyllableExercise)
+ExerciseType = TypeVar("ExerciseType", bound=FreeExercise)
 
 class SyllableSession(BaseModel, Generic[ExerciseType]):
     exercises: list[ExerciseType]

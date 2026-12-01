@@ -29,6 +29,7 @@ button,.button { display:inline-block; font:inherit; font-weight:600; text-decor
 .syllable-choices legend { font-weight:700; padding:0 6px; }
 .contour-choice { display:flex; align-items:center; gap:12px; margin:10px 0; padding:8px; border:1px solid var(--line); border-radius:6px; }
 .contour-choice input { width:20px; height:20px; accent-color:var(--accent); }
+.dictation-review span { white-space:break-spaces; overflow-wrap:anywhere; }
 .syllable-result { padding:12px; margin:12px 0; border-left:4px solid var(--accent); }
 .result-incorrect { border-left-style:dashed; border-left-color:var(--ink); }
 .recording-waveform { margin:16px 0; max-width:640px; color:var(--accent); }

@@ -24,7 +24,12 @@ const exercises = [
     description: 'Distinguish l, \u0142, sh, and zh.',
     details: 'Listen to the recording and choose the spelling that matches the start of each marked syllable. The rest of the syllable stays the same in all four choices.',
     review: (answer, preferences) => ConsonantContrast.review(answer, preferences),
-    create: (root, options) => new ConsonantContrast(root, options) }
+    create: (root, options) => new ConsonantContrast(root, options) },
+  { typedAnswer: true, id: 'dictation', category: 'Writing', name: 'Dictation',
+    description: 'Listen to a Navajo recording and type what you hear.',
+    details: 'Capitalization and apostrophe style do not affect scoring. Keep the vowel marks and the spacing between words.',
+    review: (answer, preferences) => Dictation.review(answer, preferences),
+    create: (root, options) => new Dictation(root, options) }
 ];
 
 class Tests {
@@ -115,7 +120,7 @@ class Tests {
         <label for="session-mode">Session length</label><select id="session-mode"><option value="limited">Limited</option><option value="unlimited">Unlimited</option></select>
         <div id="question-count"><label for="session-count">Number of questions</label><input id="session-count" type="number" min="1" max="1000" step="1" required value="${Number.isInteger(options.count) ? options.count : 20}"></div>
         <p id="session-description" aria-live="polite"></p>
-        <p>One question is one recording. Choose an answer for every tested syllable, then check your answer. All selected answers must be right for the question to count as correct.</p>
+        <p>One question is one recording. ${exercise.typedAnswer ? 'Type what you hear, then check your answer.' : 'Choose an answer for every tested syllable, then check your answer. All selected answers must be right for the question to count as correct.'}</p>
       </form></section>
       <section class="preferences panel"><h2>Preferences</h2><p>${this.user ? 'These preferences follow your account.' : 'These preferences apply to your current visit. Sign in to save them to your account.'}</p>
       ${Object.entries({ pauseAfterCorrect: 'Pause After Correct Answers', pauseAfterIncorrect: 'Pause After Incorrect Answers', ...(exercise.pitchSettings ? { showPitchGraph: 'Show Pitch Graph During Review' } : {}) }).map(([key, label]) => `<label class="checkbox"><input type="checkbox" data-preference="${key}" ${this.preferences[key] ? 'checked' : ''}>${label}</label>`).join('')}

@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+
+const source = await readFile(new URL('../web/tests/Exercise.js', import.meta.url), 'utf8') + '\n'
+  + await readFile(new URL('../web/tests/Dictation.js', import.meta.url), 'utf8');
+const example = { example_id: '1', audio_id: 'abc123', word: 'T\u02BC\u00e1\u00e1 \u0142a\u02BC' };
+const Type = runInNewContext(source + '\nDictation', {});
+
+test('dictation checks case, apostrophes, accents, and exact word spacing', () => {
+  const score = answer => Type.prototype.scoreAnswer(example, [answer])?.correct;
+  assert.equal(score("t'A\u0301A\u0301 \u0141A'"), true);
+  assert.equal(score('t\u02BB\u00e1\u00e1 \u0142a\u2019'), true);
+  assert.equal(score("t'\u00e1\u00e1  \u0142a'"), false);
+  assert.equal(score("t'\u00e1\u00e1\u0142a'"), false);
+  assert.equal(score("t'aa \u0142a'"), false);
+  assert.equal(score("t'\u00e1\u00e1 la'"), false);
+  assert.equal(score('   '), undefined);
+});
+
+test('dictation loads audio, hides the spelling, and reviews typed answers', async () => {
+  const root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const progress = [];
+  const ui = runInNewContext(source + '\nnew Dictation(root, options)', {
+    root,
+    options: { limit: 2, onProgress: result => progress.push(result) },
+    AbortController, setTimeout, clearTimeout,
+    fetch: async () => ({
+      ok: true, json: async () => ({ exercises: [example, { ...example, example_id: '2' }] })
+    })
+  });
+  await ui.start();
+  assert.match(root.innerHTML, /src="\/api\/audio\/abc123"/);
+  assert.match(root.innerHTML, /data-dictation-answer/);
+  assert.ok(!root.innerHTML.includes(example.word));
+  ui.submit();
+  assert.equal(progress.length, 0);
+  ui.state.choices[0] = '<wrong>';
+  ui.submit();
+  assert.equal(progress[0].correct, 0);
+  assert.match(root.innerHTML, /Incorrect/);
+  assert.match(root.innerHTML, /&lt;wrong&gt;/);
+  assert.ok(root.innerHTML.includes(example.word));
+  await ui.load();
+  assert.equal(ui.state.choices[0], '');
+  ui.state.choices[0] = "t'\u00e1\u00e1 \u0142a'";
+  ui.submit();
+  assert.equal(progress[1].correct, 1);
+  assert.equal(ui.finishStatus, 'Completed');
+  ui.destroy();
+});

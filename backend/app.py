@@ -29,11 +29,13 @@ from .schemas import (
     AspirationSyllableSettings,
     ConsonantContrastSettings,
     ConsonantContrastExercise,
+    FreeExercise,
     NasalSyllableExercise,
     NasalSyllableSettings,
     PitchSyllableExercise,
     PitchSyllableSettings,
     SyllableSession,
+    SyllableSessionSettings,
     VowelLengthExercise,
     VowelLengthSettings,
 )
@@ -192,6 +194,28 @@ def consonant_contrast_session(
     return SyllableSession[ConsonantContrastExercise](
         exercises=random.sample(exercises, count),
         available_count=available,
+    )
+
+
+@app.post("/api/tests/dictation/session", response_model=SyllableSession[FreeExercise])
+def dictation_session(
+    settings: SyllableSessionSettings, request: Request,
+) -> SyllableSession[FreeExercise]:
+    data = request.app.state.dataset.data
+    selected = data[data["word"].map(lambda word: isinstance(word, str) and bool(word.strip()))]
+    if selected.empty:
+        raise HTTPException(503, "No recordings available for dictation.")
+    count = min(settings.question_count, len(selected)) if settings.question_count is not None else len(selected)
+    return SyllableSession[FreeExercise](
+        exercises=[
+            FreeExercise(
+                example_id=str(index),
+                word=row["word"],
+                audio_id=Path(row["local_path"].replace(chr(92), "/")).stem,
+            )
+            for index, row in selected.sample(n=count).iterrows()
+        ],
+        available_count=len(selected),
     )
 
 

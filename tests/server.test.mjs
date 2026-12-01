@@ -78,6 +78,23 @@ test('Python backend serves exercises and recordings by ID with complete scoring
     const shortContrast = await (await contrastSession({ question_count: 1 })).json();
     assert.equal(shortContrast.exercises.length, 1);
     assert.equal((await fetch(base + Contrast.audioUrl(shortContrast.exercises[0].audio_id))).status, 200);
+    const dictationScript = await fetch(base + '/tests/Dictation.js');
+    assert.equal(dictationScript.status, 200);
+    const dictationSource = (await readFile(new URL('../web/tests/Exercise.js', import.meta.url), 'utf8')) +
+      '\n' + await dictationScript.text();
+    const Dictation = runInNewContext(dictationSource + '\nDictation', {});
+    const dictationResponse = await fetch(base + Dictation.endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question_count: 3 })
+    });
+    assert.equal(dictationResponse.status, 200);
+    const dictation = await dictationResponse.json();
+    assert.equal(dictation.exercises.length, 3);
+    assert.equal(new Set(dictation.exercises.map(item => item.example_id)).size, 3);
+    for (const item of dictation.exercises) {
+      assert.doesNotThrow(() => Dictation.validateExercise(item));
+      assert.deepEqual(Object.keys(item).sort(), ['audio_id', 'example_id', 'word']);
+    }
+    assert.equal((await fetch(base + Dictation.audioUrl(dictation.exercises[0].audio_id))).status, 200);
     const guest = await fetch(base + '/api/me');
     assert.equal(guest.status, 401);
     assert.equal(guest.headers.get('cache-control'), 'no-store');

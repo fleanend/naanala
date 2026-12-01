@@ -156,7 +156,7 @@ class Exercise {
       const exercise = this.exercises[position - this.queueStart];
       const recordingAnalysis = await this.decodeRecording(exercise.audio_id, request.signal);
       if (request.signal.aborted || this.finished) return;
-      Object.assign(this.state, { exercise, recordingAnalysis, choices: exercise[this.constructor.profileField].map(tone => tone === 'P' ? 'P' : null) });
+      Object.assign(this.state, { exercise, recordingAnalysis, choices: this.initialChoices(exercise) });
     } catch (error) {
       if (request.signal.aborted || this.finished) return;
       this.state.error = `Could not load the exercise. ${error.message} Retry after checking the backend.`;
@@ -171,6 +171,10 @@ class Exercise {
 
   async decodeRecording() { return null; }
 
+  initialChoices(exercise) {
+    return exercise[this.constructor.profileField].map(choice => choice === 'P' ? 'P' : null);
+  }
+
   choose(index, value) {
     const exercise = this.state.exercise;
     if (this.finished || this.state.submitted || exercise?.[this.constructor.profileField][index] === 'P' || !exercise?.options_profile[index]?.includes(value)) return;
@@ -179,13 +183,22 @@ class Exercise {
     if (submit) submit.disabled = this.state.choices.some(choice => choice === null);
   }
 
-  submit() {
-    const { exercise, choices, history } = this.state;
-    if (this.finished || this.state.submitted || !exercise || choices.length !== exercise[this.constructor.profileField].length || choices.some((value, i) => exercise[this.constructor.profileField][i] !== 'P' && !exercise.options_profile[i].includes(value))) return;
+  scoreAnswer(exercise, choices) {
+    const profile = exercise[this.constructor.profileField];
+    if (choices.length !== profile.length || choices.some((value, i) => profile[i] !== 'P' && !exercise.options_profile[i].includes(value))) return null;
     const syllables = exercise[this.constructor.syllablesField].map((label, i) => ({ label, selected: choices[i], expected: exercise[this.constructor.profileField][i] === 'P' ? (exercise[this.constructor.originalField]?.[i] || 'P') : exercise[this.constructor.profileField][i], skipped: exercise[this.constructor.profileField][i] === 'P', correct: choices[i] === exercise[this.constructor.profileField][i] }));
     const correct = syllables.filter(syllable => !syllable.skipped).every(syllable => syllable.correct);
-    const answer = { correct, example_id: exercise.example_id, word: exercise.word, audio_id: exercise.audio_id, syllables, ...this.answerDetails(),
-      type: `${syllables.length} syllable${syllables.length === 1 ? '' : 's'}`, pair: { label: exercise.word },
+    return { correct, syllables, type: `${syllables.length} syllable${syllables.length === 1 ? '' : 's'}` };
+  }
+
+  submit() {
+    const { exercise, choices, history } = this.state;
+    if (this.finished || this.state.submitted || !exercise) return;
+    const result = this.scoreAnswer(exercise, choices);
+    if (!result) return;
+    const { correct } = result;
+    const answer = { ...result, example_id: exercise.example_id, word: exercise.word, audio_id: exercise.audio_id,
+      ...this.answerDetails(), pair: { label: exercise.word },
       answeredAt: new Date().toISOString(), responseTimeMs: Date.now() - this.questionStartedAt };
     history.unshift(answer);
     this.state.submitted = true;
@@ -194,6 +207,19 @@ class Exercise {
     this.stopAudio();
     this.render();
     if (!(correct ? this.preferences.pauseAfterCorrect : this.preferences.pauseAfterIncorrect)) this.timer = setTimeout(() => this.load(), 1400);
+  }
+
+  renderPrompt(exercise) {
+    return `<h2>${this.constructor.text(exercise[this.constructor.syllablesField].join(' · '))}</h2>`;
+  }
+
+  renderAnswerFields(exercise, choices, submitted) {
+    const text = this.constructor.text;
+    return `<div class="syllable-choices">${exercise[this.constructor.syllablesField].map((syllable, i) => exercise[this.constructor.profileField][i] === 'P' ? `<div class="syllable-result"><strong>Syllable ${i + 1}: ${text(syllable)}</strong></div>` : `<fieldset ${submitted ? 'disabled' : ''}><legend>Syllable ${i + 1}: ${text(syllable)}</legend>${exercise.options_profile[i].map(contour => `<label class="contour-choice"><input type="radio" name="syllable-${i}" data-syllable="${i}" value="${text(contour)}" ${choices[i] === contour ? 'checked' : ''} required>${text(this.constructor.choiceLabel(contour))}</label>`).join('')}</fieldset>`).join('')}</div>`;
+  }
+
+  bindAnswerFields() {
+    this.root.querySelectorAll('[data-syllable]').forEach(input => input.addEventListener('change', () => this.choose(Number(input.dataset.syllable), input.value)));
   }
 
   render() {
@@ -206,9 +232,9 @@ class Exercise {
       ${this.finished ? `<h2>Session ${this.finishStatus === 'Completed' ? 'complete' : 'ended'}</h2><button data-back>Back to exercise settings</button><h2>Answer review</h2>${history.slice().reverse().map(item => this.constructor.review(item, this.preferences)).join('')}` : started ? `
         ${loading ? '<p role="status">Loading exercise…</p>' : ''}
         ${error ? `<p role="alert">${text(error)}</p><button data-retry>Retry</button>` : ''}
-        ${exercise ? `<h2>${text(exercise[this.constructor.syllablesField].join(' · '))}</h2><p>${text(this.constructor.instructions)}</p>
+        ${exercise ? `${this.renderPrompt(exercise)}<p>${text(this.constructor.instructions)}</p>
           <audio data-question-audio controls preload="auto" src="${this.constructor.audioUrl(exercise.audio_id)}" aria-label="Question recording"></audio><p data-audio-error role="status"></p>
-          <form data-answer-form><div class="syllable-choices">${exercise[this.constructor.syllablesField].map((syllable, i) => exercise[this.constructor.profileField][i] === 'P' ? `<div class="syllable-result"><strong>Syllable ${i + 1}: ${text(syllable)}</strong></div>` : `<fieldset ${submitted ? 'disabled' : ''}><legend>Syllable ${i + 1}: ${text(syllable)}</legend>${exercise.options_profile[i].map(contour => `<label class="contour-choice"><input type="radio" name="syllable-${i}" data-syllable="${i}" value="${text(contour)}" ${choices[i] === contour ? 'checked' : ''} required>${text(this.constructor.choiceLabel(contour))}</label>`).join('')}</fieldset>`).join('')}</div>
+          <form data-answer-form>${this.renderAnswerFields(exercise, choices, submitted)}
           ${!submitted ? '<button data-submit type="submit" disabled>Check answer</button>' : ''}</form>
           ${submitted ? `<div role="status">${this.constructor.review(history[0], this.preferences)}</div><button data-continue>Continue</button>` : ''}` : ''}
         <div class="actions"><button data-end class="secondary">End session</button></div>
@@ -222,7 +248,7 @@ class Exercise {
     on('[data-back]', 'click', () => this.options.onBack?.());
     on('[data-answer-form]', 'submit', event => { event.preventDefault(); this.submit(); });
     on('[data-question-audio]', 'error', () => { this.root.querySelector('[data-audio-error]').textContent = 'Recording could not be played. Your browser may not support this OGG recording.'; });
-    this.root.querySelectorAll('[data-syllable]').forEach(input => input.addEventListener('change', () => this.choose(Number(input.dataset.syllable), input.value)));
+    this.bindAnswerFields();
     this.root.querySelectorAll('[data-replay]').forEach(button => button.addEventListener('click', () => {
       const audio = this.root.querySelector('[data-review-player]');
       this.stopAudio();
