@@ -3,6 +3,13 @@ class Dictation extends Exercise {
   static endpoint = '/api/tests/dictation/session';
   static instructions = 'Listen and type what you hear. Keep the vowel marks and spaces. A regular apostrophe is accepted.';
 
+  static keys = [
+    '\u00e1', '\u00e9', '\u00ed', '\u00f3',
+    '\u0105', 'e\u0328', '\u012f', '\u01eb',
+    '\u0105\u0301', '\u00e9\u0328', '\u012f\u0301', '\u01eb\u0301',
+    '\u0142', '\u0144', '\u02bc'
+  ];
+
   static normalizeAnswer(value) {
     return value.trim().normalize('NFC').toLowerCase().replace(/[\u02BB\u02BC\u2018\u2019]/g, "'");
   }
@@ -41,17 +48,43 @@ class Dictation extends Exercise {
 
   renderAnswerFields(exercise, [value], submitted) {
     return `<p><label for="dictation-answer">Your answer</label>
-      <input id="dictation-answer" data-dictation-answer type="text" lang="nv" required
+      <input id="dictation-answer" data-dictation-answer type="text" lang="nv" inputmode="text" required
         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-        value="${this.constructor.text(value)}" ${submitted ? 'disabled' : ''}></p>`;
+        value="${this.constructor.text(value)}" ${submitted ? 'disabled' : ''}></p>
+      ${submitted ? '' : this.renderKeyboard()}`;
+  }
+
+  renderKeyboard() {
+    return `<div class="dictation-keys" role="group" aria-label="Navajo characters">
+      ${Dictation.keys.map(key => `<button type="button" class="secondary" data-dictation-key="${key}"
+        aria-label="Insert ${key === '\u02bc' ? 'glottal stop' : key}"><span lang="nv">${key}</span></button>`).join('')}
+      </div>
+      <details class="dictation-keyboard-help">
+        <summary>Use a Navajo keyboard on your phone</summary>
+        <p><strong>Android</strong> Open Gboard settings, choose <b>Languages</b>, then <b>Add keyboard</b> and select <b>Navajo</b>.
+          Hold the space bar to switch. <a href="https://support.google.com/gboard/answer/7068494?platform=Android" target="_blank" rel="noopener noreferrer">Gboard instructions</a></p>
+        <p><strong>iPhone and iPad</strong> Install <a href="https://keyman.com/keyboards/dine_bizaad" target="_blank" rel="noopener noreferrer">Diné Bizaad for Keyman</a>.
+          Add Keyman in <b>Settings → General → Keyboard → Keyboards</b>, then use the globe key to switch.</p>
+      </details>`;
   }
 
   bindAnswerFields() {
     if (this.state.submitted) return;
     const input = this.root.querySelector('[data-dictation-answer]');
-    input?.addEventListener('input', () => {
+    if (!input) return;
+    const submit = this.root.querySelector('[data-submit]');
+    const updateAnswer = () => {
       this.state.choices[0] = input.value;
-      this.root.querySelector('[data-submit]').disabled = !input.value.trim();
-    });
+      submit.disabled = !input.value.trim();
+    };
+    input.addEventListener('input', updateAnswer);
+    for (const button of this.root.querySelectorAll('[data-dictation-key]')) {
+      button.addEventListener('pointerdown', event => event.preventDefault());
+      button.addEventListener('click', event => {
+        input.setRangeText(button.dataset.dictationKey, input.selectionStart, input.selectionEnd, 'end');
+        updateAnswer();
+        if (event.detail > 0) input.focus();
+      });
+    }
   }
 }

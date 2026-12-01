@@ -50,3 +50,45 @@ test('dictation loads audio, hides the spelling, and reviews typed answers', asy
   assert.equal(ui.finishStatus, 'Completed');
   ui.destroy();
 });
+
+test('dictation keys replace the selection, preserve the caret, and enable scoring', () => {
+  const makeControl = props => ({
+    ...props,
+    listeners: {},
+    addEventListener(name, fn) { this.listeners[name] = fn; }
+  });
+  let focused = false;
+  const input = makeControl({
+    value: 'aa',
+    selectionStart: 0,
+    selectionEnd: 1,
+    setRangeText(character, start, end, mode) {
+      assert.equal(mode, 'end');
+      this.value = this.value.slice(0, start) + character + this.value.slice(end);
+      this.selectionStart = this.selectionEnd = start + character.length;
+    },
+    focus() { focused = true; }
+  });
+  const submit = { disabled: true };
+  const key = '\u0105\u0301';
+  const button = makeControl({ dataset: { dictationKey: key } });
+  const root = {
+    querySelector(selector) { return selector === '[data-dictation-answer]' ? input : submit; },
+    querySelectorAll: () => [button]
+  };
+  const exercise = { state: { choices: [''] }, root };
+  Type.prototype.bindAnswerFields.call(exercise);
+  let prevented = false;
+  button.listeners.pointerdown({ preventDefault() { prevented = true; } });
+  button.listeners.click({ detail: 1 });
+  assert.equal(prevented, true);
+  assert.equal(input.value, key + 'a');
+  assert.equal(input.selectionStart, key.length);
+  assert.equal(exercise.state.choices[0], input.value);
+  assert.equal(submit.disabled, false);
+  assert.equal(focused, true);
+  assert.equal(Type.prototype.scoreAnswer({ word: key + 'a' }, exercise.state.choices).correct, true);
+  assert.match(Type.prototype.renderKeyboard(), /type="button"/);
+  assert.match(Type.prototype.renderKeyboard(), /Gboard/);
+  assert.match(Type.prototype.renderKeyboard(), /keyman\.com\/keyboards\/dine_bizaad/);
+});
