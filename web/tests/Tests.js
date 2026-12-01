@@ -19,7 +19,12 @@ const exercises = [
     description: 'Distinguish unaspirated, aspirated, and ejective consonants.',
     details: 'Listen to the recording and choose which spelling matches the consonant at the start of each tested syllable.',
     review: (answer, preferences) => ConsonantAspiration.review(answer, preferences),
-    create: (root, options) => new ConsonantAspiration(root, options) }
+    create: (root, options) => new ConsonantAspiration(root, options) },
+  { contrastSettings: true, id: 'consonant-contrast', category: 'Consonants', name: 'Lateral and Palatal fricatives',
+    description: 'Distinguish l, \u0142, sh, and zh.',
+    details: 'Listen to the recording and choose the spelling that matches the start of each marked syllable. The rest of the syllable stays the same in all four choices.',
+    review: (answer, preferences) => ConsonantContrast.review(answer, preferences),
+    create: (root, options) => new ConsonantContrast(root, options) }
 ];
 
 class Tests {
@@ -54,6 +59,11 @@ class Tests {
     const savedForms = user?.exerciseSettings?.[id]?.vowelForms;
     if (this.exercise?.lengthSettings && Array.isArray(savedForms)) {
       this.lengthForms = this.lengthForms.filter(key => savedForms.includes(key));
+    }
+    if (this.exercise?.contrastSettings) {
+      const saved = user?.exerciseSettings?.[id]?.contrastLetters;
+      this.contrastLetters = Object.keys(ConsonantContrast.letters)
+        .filter(key => !Array.isArray(saved) || saved.includes(key));
     }
     if (this.exercise?.aspirationSettings) {
       const saved = user?.exerciseSettings?.[id]?.aspirationCategories;
@@ -116,6 +126,9 @@ class Tests {
       ${exercise.lengthSettings ? `<section class="test-settings panel"><h2>Vowel forms</h2>
       ${Object.entries(VowelLength.vowelForms).map(([key, label]) => `<label class="checkbox"><input type="checkbox" data-length-form="${key}" ${this.lengthForms.includes(key) ? 'checked' : ''}>${this.text(label)}</label>`).join('')}
       <p data-length-status role="status"></p></section>` : ''}
+      ${exercise.contrastSettings ? `<section class="test-settings panel"><h2>Consonants</h2>
+      ${Object.entries(ConsonantContrast.letters).map(([key, label]) => `<label class="checkbox"><input type="checkbox" data-contrast-letter="${key}" ${this.contrastLetters.includes(key) ? 'checked' : ''}>${this.text(label)}</label>`).join('')}
+      <p data-contrast-status role="status"></p></section>` : ''}
       ${exercise.aspirationSettings ? `<section class="test-settings panel"><h2>Test settings</h2>
       ${Object.entries(ConsonantAspiration.settingGroups).map(([group, labels]) => `<fieldset><legend>${this.text(group)}</legend>
       ${Object.entries(labels).map(([key, label]) => `<label class="checkbox"><input type="checkbox" data-aspiration-category="${key}" ${this.aspirationCategories.includes(key) ? 'checked' : ''}>${this.text(label)}</label>`).join('')}</fieldset>`).join('')}
@@ -124,6 +137,7 @@ class Tests {
       <p id="category-validation" role="status"></p>`;
     const query = selector => this.root.querySelector(selector);
     const validCategories = () => {
+      if (exercise.contrastSettings) return this.contrastLetters.length >= 2;
       if (exercise.aspirationSettings) {
         const { settingGroups } = ConsonantAspiration;
         const enabled = group => Object.keys(settingGroups[group]).filter(key => this.aspirationCategories.includes(key)).length;
@@ -134,12 +148,12 @@ class Tests {
       ['monophthongs', 'diphthongs_long_vowels', 'triphthongs_diphthongs_with_long_vowels'].some(profile => this.pitchProfiles.includes(profile));
     };
     const updateStart = () => {
-      if (exercise.lengthSettings || exercise.aspirationSettings) {
+      if (exercise.lengthSettings || exercise.aspirationSettings || exercise.contrastSettings) {
         const valid = validCategories();
         query('[data-start-session]').disabled = !valid;
         query('#category-validation').textContent = valid ? '' : exercise.aspirationSettings
           ? 'Select at least one consonant group and two aspiration types.'
-          : 'Select at least two vowel forms.';
+          : exercise.contrastSettings ? 'Select at least two consonants.' : 'Select at least two vowel forms.';
         return;
       }
       if (!exercise.pitchSettings) return;
@@ -164,6 +178,20 @@ class Tests {
         this.user.exerciseSettings[exercise.id] = { ...options, ...this.user.exerciseSettings[exercise.id], aspirationCategories: [...this.aspirationCategories] };
         const saved = this.persist();
         query('[data-aspiration-status]').textContent = saved === false ? 'Storage unavailable; settings apply for this visit.' : 'Test settings saved.';
+      }
+    }));
+    this.root.querySelectorAll('[data-contrast-letter]').forEach(input => input.addEventListener('change', () => {
+      const key = input.dataset.contrastLetter;
+      const selected = new Set(this.contrastLetters);
+      if (input.checked) selected.add(key);
+      else selected.delete(key);
+      this.contrastLetters = Object.keys(ConsonantContrast.letters).filter(letter => selected.has(letter));
+      updateStart();
+      if (this.user) {
+        this.user.exerciseSettings ||= {};
+        this.user.exerciseSettings[exercise.id] = { ...options, ...this.user.exerciseSettings[exercise.id], contrastLetters: [...this.contrastLetters] };
+        const saved = this.persist();
+        query('[data-contrast-status]').textContent = saved === false ? 'Storage unavailable; settings apply for this visit.' : 'Test settings saved.';
       }
     }));
     this.root.querySelectorAll('[data-length-form]').forEach(input => input.addEventListener('change', () => {
@@ -237,6 +265,7 @@ class Tests {
         this.user.exerciseSettings[exercise.id] = {
           tracked, mode, count: Number.isInteger(count) ? count : 20, profiles: [...this.pitchProfiles],
           ...(exercise.lengthSettings ? { vowelForms: [...this.lengthForms] } : {}),
+          ...(exercise.contrastSettings ? { contrastLetters: [...this.contrastLetters] } : {}),
           ...(exercise.aspirationSettings ? { aspirationCategories: [...this.aspirationCategories] } : {})
         };
         this.persist();
@@ -255,6 +284,7 @@ class Tests {
     this.session = this.exercise.create(this.root, {
       limit, tracked, profiles: [...this.pitchProfiles], vowelForms: [...this.lengthForms], preferences: { ...this.preferences },
       aspirationCategories: this.aspirationCategories,
+      contrastLetters: this.contrastLetters,
       onSessionReady: ({ limit }) => {
         record.limit = limit;
         if (tracked) this.persist();

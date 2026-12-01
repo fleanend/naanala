@@ -3,7 +3,6 @@ import unittest
 from unittest import mock
 
 import pandas as pd
-
 from backend.dataset import load_dataset
 from backend.exercises.aspiration import (
     ALVEOLAR_AFFRICATES,
@@ -17,6 +16,10 @@ from backend.exercises.aspiration import (
     eligible_aspiration_examples,
     make_aspiration_exercise,
     onset_enabled,
+)
+from backend.exercises.consonant_contrast import (
+    enabled_consonants,
+    make_consonant_contrast,
 )
 from backend.exercises.nasality import (
     eligible_nasality_examples,
@@ -40,6 +43,7 @@ from backend.exercises.vowel_length import (
 from backend.schemas import (
     AspirationExercise,
     AspirationSyllableSettings,
+    ConsonantContrastSettings,
     NasalSyllableExercise,
     NasalSyllableSettings,
     PitchSyllableExercise,
@@ -47,6 +51,7 @@ from backend.schemas import (
     VowelLengthExercise,
     VowelLengthSettings,
 )
+
 
 class TestVowelLength(unittest.TestCase):
     def __init__(self, *args, **kwargs):
@@ -743,3 +748,58 @@ class TestAspiration(unittest.TestCase):
                         else:
                             self.assertIn(answer, options)
         self.assertGreater(checked_exercises, 0, "Expected at least one exercise from the dataset.")
+
+
+class TestConsonantContrast(unittest.TestCase):
+    def test_choices_preserve_the_vowel_and_coda(self):
+        syllables = ["la", "\u0142\u0105\u0301\u0105h", "shii", "zh\u00e9\u00e9d"]
+        row = pd.Series({
+            "word": "".join(syllables),
+            "syllables": syllables,
+            "local_path": r"audio\contrast.ogg",
+        }, name=42)
+        exercise = make_consonant_contrast(row)
+        self.assertIsNotNone(exercise)
+        assert exercise is not None
+        self.assertEqual(exercise.example_id, "42")
+        self.assertEqual(exercise.word, row["word"])
+        self.assertEqual(exercise.audio_id, "contrast")
+        self.assertEqual(exercise.consonant_profile, syllables)
+        self.assertEqual(exercise.original_consonant_profile, syllables)
+        suffixes = ["a", "\u0105\u0301\u0105h", "ii", "\u00e9\u00e9d"]
+        self.assertEqual(exercise.syllables_consonant_prompt, ["?" + suffix for suffix in suffixes])
+        self.assertEqual(exercise.options_profile, [
+            [onset + suffix for onset in ("l", "\u0142", "sh", "zh")]
+            for suffix in suffixes
+        ])
+
+    def test_skips_untested_onsets_and_unparseable_syllables(self):
+        syllables = ["dla", "gash", "sh", "n", "zhaa", "t\u0142a"]
+        row = pd.Series({"word": "".join(syllables), "syllables": syllables, "local_path": "sample.ogg"})
+        exercise = make_consonant_contrast(row)
+        self.assertIsNotNone(exercise)
+        assert exercise is not None
+        self.assertEqual(exercise.syllables_consonant_prompt, ["dla", "gash", "sh", "n", "?aa", "t\u0142a"])
+        self.assertEqual(exercise.consonant_profile, ["P", "P", "P", "P", "zhaa", "P"])
+        self.assertEqual(exercise.options_profile, [
+            [], [], [], [], ["laa", "\u0142aa", "shaa", "zhaa"], [],
+        ])
+
+    def test_enabled_letters_control_prompts_and_choices(self):
+        consonants = enabled_consonants(ConsonantContrastSettings(l=False, zh=False))
+        self.assertEqual(consonants, ("\u0142", "sh"))
+        syllables = ["la", "\u0142aa", "shii", "zhaa"]
+        row = pd.Series({"word": "".join(syllables), "syllables": syllables, "local_path": "sample.ogg"})
+        exercise = make_consonant_contrast(row, consonants)
+        self.assertIsNotNone(exercise)
+        assert exercise is not None
+        self.assertEqual(exercise.syllables_consonant_prompt, ["la", "?aa", "?ii", "zhaa"])
+        self.assertEqual(exercise.consonant_profile, ["P", "\u0142aa", "shii", "P"])
+        self.assertEqual(exercise.options_profile, [[], ["\u0142aa", "shaa"], ["\u0142ii", "shii"], []])
+        self.assertIsNone(make_consonant_contrast(pd.Series({"syllables": ["la", "zhaa"]}), consonants))
+
+    def test_returns_none_without_a_testable_syllable(self):
+        for syllables in ([], ["dla", "gash", "n"], ["sh", "zh"]):
+            with self.subTest(syllables=syllables):
+                row = pd.Series({"syllables": syllables})
+                self.assertIsNone(make_consonant_contrast(row))

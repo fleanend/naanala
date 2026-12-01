@@ -32,6 +32,52 @@ test('Python backend serves exercises and recordings by ID with complete scoring
     for (const path of ['/reference/legacy/Package.swift', '/backend/app.py', '/requirements.txt', '/missing', '/%2e%2e/package.json', '/api/audio/dummy/unknown.wav']) {
       assert.equal((await fetch(base + path)).status, 404, path);
     }
+    const contrastScript = await fetch(base + '/tests/ConsonantContrast.js');
+    assert.equal(contrastScript.status, 200);
+    const contrastSource = (await readFile(new URL('../web/tests/Exercise.js', import.meta.url), 'utf8')) +
+      '\n' + await contrastScript.text();
+    const Contrast = runInNewContext(contrastSource + '\nConsonantContrast', {});
+    const contrastSession = settings => fetch(base + Contrast.endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings)
+    });
+    const contrastResponse = await contrastSession({});
+    assert.equal(contrastResponse.status, 200);
+    const contrast = await contrastResponse.json();
+    assert.equal(contrast.exercises.length, contrast.available_count);
+    const consonants = ['l', '\u0142', 'sh', 'zh'];
+    const recordedConsonants = new Set();
+    for (const item of contrast.exercises) {
+      assert.doesNotThrow(() => Contrast.validateExercise(item));
+      for (const [index, answer] of item.consonant_profile.entries()) {
+        if (answer === 'P') {
+          assert.deepEqual(item.options_profile[index], []);
+          assert.equal(item.syllables_consonant_prompt[index], item.original_consonant_profile[index]);
+        } else {
+          const prompt = item.syllables_consonant_prompt[index];
+          assert.ok(prompt.startsWith('?'));
+          const choices = consonants.map(consonant => consonant + prompt.slice(1));
+          assert.deepEqual(item.options_profile[index], choices);
+          recordedConsonants.add(consonants[choices.indexOf(answer)]);
+        }
+      }
+    }
+    assert.deepEqual(recordedConsonants, new Set(consonants));
+    const filteredContrastResponse = await contrastSession({ l: false, zh: false });
+    assert.equal(filteredContrastResponse.status, 200);
+    const filteredContrast = await filteredContrastResponse.json();
+    assert.ok(filteredContrast.available_count < contrast.available_count);
+    for (const item of filteredContrast.exercises) {
+      assert.doesNotThrow(() => Contrast.validateExercise(item));
+      item.options_profile.forEach((choices, index) => {
+        const suffix = item.syllables_consonant_prompt[index].slice(1);
+        assert.deepEqual(choices, item.consonant_profile[index] === 'P' ? [] : ['\u0142' + suffix, 'sh' + suffix]);
+      });
+    }
+    assert.equal((await contrastSession({ l: false, barred_l: false, sh: false })).status, 422);
+    assert.equal((await contrastSession({ l: false, barred_l: false, sh: false, zh: false })).status, 422);
+    const shortContrast = await (await contrastSession({ question_count: 1 })).json();
+    assert.equal(shortContrast.exercises.length, 1);
+    assert.equal((await fetch(base + Contrast.audioUrl(shortContrast.exercises[0].audio_id))).status, 200);
     const guest = await fetch(base + '/api/me');
     assert.equal(guest.status, 401);
     assert.equal(guest.headers.get('cache-control'), 'no-store');

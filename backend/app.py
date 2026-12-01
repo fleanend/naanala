@@ -19,6 +19,7 @@ from .auth import check_database, database, open_database, require_account, sess
 from .auth import router as auth_router
 from .dataset import load_dataset
 from .exercises.aspiration import eligible_aspiration_examples, make_aspiration_exercise
+from .exercises.consonant_contrast import enabled_consonants, make_consonant_contrast
 from .exercises.nasality import eligible_nasality_examples, make_nasality_exercise
 from .exercises.pitch import eligible_pitch_examples, make_pitch_exercise
 from .exercises.vowel_length import make_length_exercise
@@ -26,6 +27,8 @@ from .public_health import poll_public_health
 from .schemas import (
     AspirationExercise,
     AspirationSyllableSettings,
+    ConsonantContrastSettings,
+    ConsonantContrastExercise,
     NasalSyllableExercise,
     NasalSyllableSettings,
     PitchSyllableExercise,
@@ -169,6 +172,28 @@ def aspiration_session(settings: AspirationSyllableSettings, request: Request) -
         exercises=[make_aspiration_exercise(row, settings) for _, row in selected.sample(n=count).iterrows()],
         available_count=len(selected),
     )
+
+@app.post("/api/tests/consonant-contrast/session", response_model=SyllableSession[ConsonantContrastExercise])
+def consonant_contrast_session(
+    settings: ConsonantContrastSettings, request: Request,
+) -> SyllableSession[ConsonantContrastExercise]:
+    consonants = enabled_consonants(settings)
+    if len(consonants) < 2:
+        raise HTTPException(422, "Select at least two consonants.")
+    data = request.app.state.dataset.data
+    exercises = [
+        exercise for _, row in data.iterrows()
+        if (exercise := make_consonant_contrast(row, consonants)) is not None
+    ]
+    if not exercises:
+        raise HTTPException(503, "No recordings available for this Lateral and Palatal fricatives.")
+    available = len(exercises)
+    count = min(settings.question_count, available) if settings.question_count is not None else available
+    return SyllableSession[ConsonantContrastExercise](
+        exercises=random.sample(exercises, count),
+        available_count=available,
+    )
+
 
 @app.get("/api/audio/{audio_id}")
 def recording(audio_id: str, request: Request) -> FileResponse:

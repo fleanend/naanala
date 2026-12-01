@@ -5,13 +5,20 @@ import { runInNewContext } from 'node:vm';
 
 const lengthSource = await readFile(new URL('../web/tests/Exercise.js', import.meta.url), 'utf8') + '\n' + await readFile(new URL('../web/tests/VowelLength.js', import.meta.url), 'utf8');
 const lengthForms = runInNewContext(`${lengthSource}\nVowelLength.vowelForms`, {});
-const source = await readFile(new URL('../web/tests/Tests.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../web/tests/ConsonantContrast.js', import.meta.url), 'utf8') + '\n'
+  + await readFile(new URL('../web/tests/Tests.js', import.meta.url), 'utf8');
 function load(path, user) {
   const nodes = new Map();
   const root = { innerHTML: '', querySelectorAll(selector) {
     if (selector === '[data-pitch-profile]') return ['monophthongs', 'diphthongs_long_vowels', 'triphthongs_diphthongs_with_long_vowels', 'flat', 'rising', 'descending'].map(profile => {
       const node = this.querySelector(`[data-pitch-profile="${profile}"]`);
       node.dataset = { pitchProfile: profile };
+      return node;
+    });
+    if (selector === '[data-contrast-letter]') return ['l', 'barred_l', 'sh', 'zh'].map(key => {
+      const node = this.querySelector(`[data-contrast-letter="${key}"]`);
+      node.dataset = { contrastLetter: key };
+      node.checked = root.innerHTML.includes(`data-contrast-letter="${key}" checked`);
       return node;
     });
     if (selector === '[data-length-form]') return Object.keys(lengthForms).map(key => {
@@ -113,6 +120,8 @@ test('disabling flat turns off monophthongs, saves the result, and locks its che
 test('catalog groups linked exercise tiles by category', () => {
   const { root } = load('/tests');
   assert.match(root.innerHTML, /<h2>Vowels<\/h2>/);
+  assert.match(root.innerHTML, /<h2>Consonants<\/h2>/);
+  assert.match(root.innerHTML, /href="#\/tests\/consonant-contrast"/);
   assert.match(root.innerHTML, /href="#\/tests\/syllable-pitch"/);
 });
 
@@ -254,4 +263,29 @@ test('vowel form settings persist, require two forms, and reach the exercise', (
   reopened.root.querySelector('#session-count').value = '3';
   reopened.root.querySelector('#session-settings').listeners.submit({ preventDefault() {} });
   assert.deepEqual(Array.from(reopened.instance.session.options.vowelForms), ['short', 'long_diphthong']);
+});
+
+test('consonant settings default to all four, require two letters, and persist into the session', () => {
+  const user = {};
+  const { root, instance } = load('/tests/consonant-contrast', user);
+  assert.deepEqual(Array.from(instance.contrastLetters), ['l', 'barred_l', 'sh', 'zh']);
+  for (const key of ['barred_l', 'sh', 'zh']) {
+    const input = root.querySelector(`[data-contrast-letter="${key}"]`);
+    assert.equal(input.checked, true);
+    input.checked = false;
+    input.listeners.change();
+  }
+  assert.equal(root.querySelector('[data-start-session]').disabled, true);
+  root.querySelector('#session-count').value = '2';
+  root.querySelector('#session-settings').listeners.submit({ preventDefault() {} });
+  assert.equal(instance.session, null);
+  const zh = root.querySelector('[data-contrast-letter="zh"]');
+  zh.checked = true;
+  zh.listeners.change();
+  const reopened = load('/tests/consonant-contrast', JSON.parse(JSON.stringify(user)));
+  assert.deepEqual(Array.from(reopened.instance.contrastLetters), ['l', 'zh']);
+  reopened.root.querySelector('#session-count').value = '2';
+  reopened.root.querySelector('#session-settings').listeners.submit({ preventDefault() {} });
+  assert.deepEqual({ ...reopened.instance.session.sessionSettings() },
+    { l: true, barred_l: false, sh: false, zh: true });
 });

@@ -138,7 +138,7 @@ function render() {
   document.title = `${({ home:'Learn Navajo', tests:'Tests', settings:'Settings', missing:'Page not found' })[page]} · Naanala`;
   if (page === 'home') {
     main.innerHTML = `<h1>One more tool to learn Navajo</h1>
-      <p>Practice Navajo pronunciation with listening exercises on pitch, nasality, vowel length, and consonant aspiration.</p>
+      <p>Practice Navajo pronunciation with listening exercises on pitch, nasality, vowel length, and Lateral and Palatal fricativess.</p>
       <a class="button" href="#/tests">Browse tests</a>`;
   } else if (page === 'tests') {
     activeTest = new Tests(main, {

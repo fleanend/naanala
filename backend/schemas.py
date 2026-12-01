@@ -31,8 +31,19 @@ class AspirationExercise(SyllableExercise):
     aspiration_profile: list[str]
     original_aspiration_profile: list[str]
 
+class ConsonantContrastExercise(SyllableExercise):
+    syllables_consonant_prompt: list[str]
+    consonant_profile: list[str]
+    original_consonant_profile: list[str]
+
 class SyllableSessionSettings(BaseModel):
     question_count: int | None = Field(default=None, ge=1, le=1000)
+
+class ConsonantContrastSettings(SyllableSessionSettings):
+    l: bool = True
+    barred_l: bool = True
+    sh: bool = True
+    zh: bool = True
 
 class VowelLengthSettings(SyllableSessionSettings):
     short: bool = True
