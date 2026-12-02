@@ -40,12 +40,13 @@ class Tests {
     triphthongs_diphthongs_with_long_vowels: 'Triphthongs / diphthongs with long vowels',
     flat: 'Flat', rising: 'Rising', descending: 'Descending'
   };
-  constructor(root, { path, user, persist, signIn, savePreferences }) {
+  constructor(root, { path, user, persist, signIn, savePreferences, saveSession }) {
     this.root = root;
     this.user = user;
     this.persist = persist;
     this.signIn = signIn;
     this.savePreferences = savePreferences;
+    this.saveSession = saveSession;
     this.preferences = { pauseAfterCorrect: false, pauseAfterIncorrect: true, showPitchGraph: true };
     this.pitchProfiles = [...Tests.pitchProfiles];
     for (const key of Object.keys(this.preferences)) {
@@ -282,9 +283,10 @@ class Tests {
   startSession({ tracked, limit }) {
     const record = { exerciseId: this.exercise.id, startedAt: new Date().toISOString(), limit, answered: 0, correct: 0, status: 'In progress', answers: [], preferences: { ...this.preferences } };
     if (tracked) {
+      record.id = crypto.randomUUID();
       if (!Array.isArray(this.user.testSessions)) this.user.testSessions = [];
       this.user.testSessions.push(record);
-      this.persist();
+      this.saveSession(record);
     }
     this.session = this.exercise.create(this.root, {
       limit, tracked, profiles: [...this.pitchProfiles], vowelForms: [...this.lengthForms], preferences: { ...this.preferences },
@@ -292,17 +294,17 @@ class Tests {
       contrastLetters: this.contrastLetters,
       onSessionReady: ({ limit }) => {
         record.limit = limit;
-        if (tracked) this.persist();
+        if (tracked) this.saveSession(record);
       },
       onProgress: ({ answered, correct, answer }) => {
         Object.assign(record, { answered, correct });
         if (answer) record.answers.push(answer);
-        if (tracked) this.persist();
+        if (tracked) this.saveSession(record);
       },
       onFinish: status => {
         record.status = status;
         record.endedAt = new Date().toISOString();
-        if (tracked) this.persist();
+        if (tracked) this.saveSession(record);
       },
       onBack: () => this.setup()
     });

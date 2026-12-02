@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { webcrypto } from 'node:crypto';
 
 const lengthSource = await readFile(new URL('../web/tests/Exercise.js', import.meta.url), 'utf8') + '\n' + await readFile(new URL('../web/tests/VowelLength.js', import.meta.url), 'utf8');
 const lengthForms = runInNewContext(`${lengthSource}\nVowelLength.vowelForms`, {});
@@ -47,7 +48,8 @@ function load(path, user) {
   }
   class VowelLength extends SyllablePitch { static vowelForms = lengthForms; }
   const instance = runInNewContext(`${source}\nnew Tests(root, context)`, {
-    root, context: { path, user, persist: () => { saved++; }, signIn() {} }, SyllablePitch, SyllableNasality: SyllablePitch, Exercise: SyllablePitch, VowelLength
+    root, crypto: webcrypto, context: { path, user, persist: () => { saved++; }, signIn() {}, saveSession() {} },
+    SyllablePitch, SyllableNasality: SyllablePitch, Exercise: SyllablePitch, VowelLength
   });
   return { instance, root, saved: () => saved };
 }

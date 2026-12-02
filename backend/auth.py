@@ -1,7 +1,7 @@
 """Password authentication and revocable browser sessions."""
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import BoundedSemaphore
@@ -39,13 +39,28 @@ class Preferences(BaseModel, extra="forbid"):
     showPitchGraph: bool | None = None
 
 
+class ExerciseSession(BaseModel):
+    id: Annotated[str, Field(min_length=1, max_length=128)]
+    exerciseId: Annotated[str, Field(min_length=1, max_length=60)]
+    startedAt: datetime
+    endedAt: datetime | None = None
+    limit: Annotated[int, Field(ge=0)] | None = None
+    answered: Annotated[int, Field(ge=0, le=2147483647)]
+    correct: Annotated[int, Field(ge=0, le=2147483647)]
+    status: Literal["In progress", "Interrupted", "Completed", "Ended"]
+    answers: list[dict] = Field(default_factory=list)
+    preferences: Preferences | None = None
+
+
 def open_database(url: str) -> ConnectionPool:
     pool = ConnectionPool(url, min_size=1, max_size=4, kwargs={"row_factory": dict_row}, open=False)
     try:
         logger.info("Waiting for the authentication database.")
         pool.open(wait=True, timeout=20)
         with pool.connection() as conn:
-            conn.execute("SELECT 1 FROM auth.accounts, auth.sessions, auth.account_settings LIMIT 0")
+            conn.execute("""
+                SELECT 1 FROM auth.accounts, auth.sessions, auth.account_settings, auth.exercise_sessions LIMIT 0
+            """)
         logger.info("Authentication database is ready.")
     except BaseException:
         pool.close()
@@ -178,6 +193,38 @@ def require_account(conn, request: Request):
         if account is not None:
             return account
     raise HTTPException(401, "Sign in to continue.")
+
+
+@router.get("/me/exercise-history")
+def exercise_history(request: Request):
+    with database(request).connection() as conn:
+        account = require_account(conn, request)
+        check_expected_account(request, account)
+        return [row["record"] for row in conn.execute("""
+            SELECT record FROM auth.exercise_sessions
+            WHERE account_id = %s ORDER BY started_at, session_id
+        """, (account["id"],))]
+
+
+@router.put("/me/exercise-history", status_code=204)
+def save_exercise_session(session: ExerciseSession, request: Request):
+    require_json(request)
+    with database(request).connection() as conn:
+        account = require_account(conn, request)
+        check_expected_account(request, account)
+        conn.execute("""
+            INSERT INTO auth.exercise_sessions (account_id, session_id, started_at, record)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (account_id, session_id) DO UPDATE SET record = EXCLUDED.record
+            WHERE (exercise_sessions.record->>'answered')::int < (EXCLUDED.record->>'answered')::int
+               OR ((exercise_sessions.record->>'answered')::int = (EXCLUDED.record->>'answered')::int
+                   AND exercise_sessions.record->>'status' = 'In progress')
+        """, (account["id"], session.id, session.startedAt, Jsonb(session.model_dump(mode="json"))))
+
+
+def check_expected_account(request: Request, account):
+    if request.headers.get("X-Account-ID") != str(account["id"]):
+        raise HTTPException(409, "The signed-in account changed. Reload and try again.")
 
 
 @router.patch("/me/settings")

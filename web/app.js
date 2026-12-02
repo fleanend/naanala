@@ -7,14 +7,18 @@ try {
   state.profiles = state.profiles.filter(p => typeof p.id === 'string' && typeof p.name === 'string');
 } catch { state = emptyState(); }
 delete state.activeId;
-// An in-progress record loaded from storage belongs to a page that was closed or reloaded.
-let recoveredSessions = false;
+// Import browser-only history and recover pending writes from a previous page.
 for (const profile of state.profiles) {
-  if (!Array.isArray(profile.testSessions)) continue;
-  for (const session of profile.testSessions) {
+  profile.pendingExerciseHistory = {
+    ...Object.fromEntries((Array.isArray(profile.testSessions) ? profile.testSessions : [])
+      .map(session => [`legacy:${session.exerciseId}:${session.startedAt}`, session])),
+    ...profile.pendingExerciseHistory
+  };
+  delete profile.testSessions;
+  for (const [id, session] of Object.entries(profile.pendingExerciseHistory)) {
+    session.id = id;
     if (session.status === 'In progress') {
       session.status = 'Interrupted';
-      recoveredSessions = true;
     }
   }
 }
@@ -35,8 +39,57 @@ function notify(message) {
   statusTimer = setTimeout(() => { document.querySelector('#status').textContent = ''; }, 5000);
 }
 function persist() {
-  try { localStorage.setItem(storageKey, JSON.stringify(state)); return true; }
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state, (key, value) => key === 'testSessions' ? undefined : value));
+    return true;
+  }
   catch { notify('Browser storage is unavailable. Changes will last for this session only.'); return false; }
+}
+
+const historyWrites = new WeakMap();
+function syncExerciseHistory(profile) {
+  if (historyWrites.has(profile)) return historyWrites.get(profile);
+  const sync = (async () => {
+    const pending = profile.pendingExerciseHistory;
+    while (Object.keys(pending).length) {
+      const [id, record] = Object.entries(pending)[0];
+      const response = await fetch('/api/me/exercise-history', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Account-ID': profile.id },
+        body: JSON.stringify(record)
+      });
+      if (!response.ok) throw new Error('Exercise history could not be saved.');
+      if (pending[id] === record) delete pending[id];
+      persist();
+    }
+  })().catch(() => {
+    notify('Could not sync exercise history. Pending changes will retry when you reconnect or sign in again.');
+  }).finally(() => historyWrites.delete(profile));
+  historyWrites.set(profile, sync);
+  return sync;
+}
+
+function saveExerciseSession(profile, record) {
+  profile.pendingExerciseHistory[record.id] = { ...record, answers: [...record.answers] };
+  persist();
+  return syncExerciseHistory(profile);
+}
+
+async function loadExerciseHistory(profile) {
+  const pending = Object.values(profile.pendingExerciseHistory);
+  await syncExerciseHistory(profile);
+  try {
+    const response = await fetch('/api/me/exercise-history', {
+      cache: 'no-store', headers: { 'X-Account-ID': profile.id }
+    });
+    if (!response.ok) throw new Error('Exercise history could not be loaded.');
+    const sessions = new Map((await response.json()).map(record => [record.id, record]));
+    for (const record of Object.values(profile.pendingExerciseHistory)) sessions.set(record.id, record);
+    profile.testSessions = [...sessions.values()].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+  } catch {
+    profile.testSessions ??= pending;
+    notify('Could not load exercise history from your account.');
+  }
 }
 function setAuthMode(create) {
   registering = create;
@@ -72,7 +125,7 @@ function applyAccountSettings(profile, username, settings) {
 async function useAccount(account) {
   let profile = state.profiles.find(p => p.id === account.id);
   if (!profile) {
-    profile = { id: account.id, name: account.username, theme: 'system' };
+    profile = { id: account.id, name: account.username, theme: 'system', pendingExerciseHistory: {} };
     state.profiles.push(profile);
   } else if (account.settings == null && (
     profile.name !== account.username || ['dark', 'light'].includes(profile.theme) ||
@@ -93,6 +146,7 @@ async function useAccount(account) {
     }
   }
   if (account.settings) applyAccountSettings(profile, account.username, account.settings);
+  await loadExerciseHistory(profile);
   currentUser = profile;
   persist();
 }
@@ -143,6 +197,7 @@ function render() {
   } else if (page === 'tests') {
     activeTest = new Tests(main, {
       path, user, persist, signIn: openLogin,
+      saveSession: record => saveExerciseSession(user, record),
       savePreferences: changes => saveAccountSettings(user, changes)
     });
   } else if (page === 'settings') {
@@ -195,10 +250,14 @@ accountButton.addEventListener('click', async () => {
   accountButton.disabled = true;
   try {
     await settingsWrites;
+    activeTest?.destroy();
+    activeTest = null;
+    await syncExerciseHistory(currentUser);
     const response = await authRequest('/api/auth/logout', {});
     if (!response.ok) throw new Error('Sign-out failed.');
     currentUser = null;
   } catch {
+    render();
     notify('Could not sign out. Try again.');
   } finally {
     authPending = false;
@@ -241,7 +300,8 @@ document.querySelector('#login-form').addEventListener('submit', async event => 
   }
 });
 window.addEventListener('hashchange', () => { render(); main.focus(); });
-if (recoveredSessions) persist();
+window.addEventListener('online', () => { if (currentUser) syncExerciseHistory(currentUser); });
+window.addEventListener('pagehide', event => { if (!event.persisted) activeTest?.destroy(); });
 async function restoreAccount() {
   try {
     const response = await fetch('/api/me', { cache: 'no-store' });

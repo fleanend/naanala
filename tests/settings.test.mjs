@@ -25,6 +25,16 @@ async function load(saved, account) {
       if (url === '/api/me') {
         return account ? { ok: true, json: async () => ({ ...account }) } : { ok: false, status: 401 };
       }
+      if (url === '/api/me/exercise-history') {
+        assert.equal(options.headers['X-Account-ID'], account.id);
+        account.history ??= {};
+        if (options.method === 'PUT') {
+          const record = JSON.parse(options.body);
+          account.history[record.id] = record;
+          return { ok: true };
+        }
+        return { ok: true, json: async () => Object.values(account.history) };
+      }
       if (url.startsWith('/api/me/settings')) {
         assert.equal(options.method, 'PATCH');
         assert.equal(options.headers['X-Account-ID'], account.id);
@@ -43,6 +53,27 @@ async function load(saved, account) {
   await new Promise(resolve => setImmediate(resolve));
   return { node, root, saved: () => JSON.parse(stored) };
 }
+
+test('legacy exercise history uploads only for its owner and clears the browser copy', async () => {
+  const legacy = {
+    exerciseId: 'dictation', startedAt: '2025-04-01T12:00:00.000Z',
+    limit: null, answered: 1, correct: 1, status: 'In progress', answers: [{ correct: true }]
+  };
+  const account = { id: 'a', username: 'alice' };
+  const app = await load({ profiles: [
+    { id: 'a', name: 'alice', testSessions: [legacy] },
+    { id: 'b', name: 'bob', testSessions: [legacy] }
+  ] }, account);
+  const [uploaded] = Object.values(account.history);
+  assert.equal(uploaded.status, 'Interrupted');
+  assert.deepEqual(uploaded.answers, legacy.answers);
+  const [alice, bob] = app.saved().profiles;
+  assert.equal(alice.testSessions, undefined);
+  assert.deepEqual(alice.pendingExerciseHistory, {});
+  assert.equal(Object.values(bob.pendingExerciseHistory).length, 1);
+  await load(app.saved(), account);
+  assert.equal(Object.values(account.history).length, 1);
+});
 
 test('authenticated accounts keep their theme and can save contrast without changing another profile', async () => {
   const account = { id: 'a', username: 'alice' };
